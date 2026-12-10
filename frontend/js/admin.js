@@ -1,7 +1,6 @@
-// URL de tu servidor backend en Render
 const API_URL = 'https://tienda-bikershop.onrender.com';
 // 🔑 CONTRASEÑA DE ADMINISTRADOR:
-const CLAVE_CORRECTA = 'biker2026'; 
+const CLAVE_CORRECTA = 'biker2026';
 
 let listaProductos = [];
 
@@ -34,7 +33,7 @@ function validarAccesoAdmin() {
         return true;
     } else {
         alert("❌ Contraseña incorrecta.");
-        window.location.href = "index.html"; // Redirige a la tienda principal
+        window.location.href = "index.html";
         return false;
     }
 }
@@ -44,13 +43,13 @@ function validarAccesoAdmin() {
 // ==========================================
 function cargarProductosAdmin() {
     const contenedor = document.getElementById('lista-admin-productos');
-    
+
     fetch(`${API_URL}/productos`)
         .then(res => res.json())
         .then(productos => {
             listaProductos = productos;
             renderizarInventario(listaProductos);
-            actualizarSelectsFiltros(); // Carga las opciones únicas en los menús desplegables
+            actualizarSelectsFiltros();
         })
         .catch(err => {
             console.error('Error al obtener inventario:', err);
@@ -65,7 +64,6 @@ function actualizarSelectsFiltros() {
     const selectCat = document.getElementById('select-categoria');
     const selectSub = document.getElementById('select-subcategoria');
 
-    // 1. Extraer categorías únicas existentes
     if (selectCat) {
         const categoriasUnicas = [...new Set(
             listaProductos
@@ -82,7 +80,6 @@ function actualizarSelectsFiltros() {
         });
     }
 
-    // 2. Extraer subcategorías únicas existentes
     if (selectSub) {
         const subcategoriasUnicas = [...new Set(
             listaProductos
@@ -100,7 +97,6 @@ function actualizarSelectsFiltros() {
     }
 }
 
-// FUNCIONES DE COPIADO AL SELECCIONAR UNA OPCIÓN EN LOS DESPLEGABLES
 function seleccionarCategoriaExistente(valor) {
     const inputCat = document.getElementById('prod-categoria');
     if (inputCat) inputCat.value = valor;
@@ -117,7 +113,7 @@ function seleccionarSubcategoriaExistente(valor) {
 function renderizarInventario(productos) {
     const contenedor = document.getElementById('lista-admin-productos');
     if (!contenedor) return;
-    
+
     contenedor.innerHTML = '';
 
     if (productos.length === 0) {
@@ -128,12 +124,12 @@ function renderizarInventario(productos) {
     productos.forEach(prod => {
         const item = document.createElement('div');
         item.className = 'item-admin-producto';
-        
+
         item.innerHTML = `
             <div style="flex: 1;">
                 <strong>${prod.nombre}</strong> - <span style="color: #28a745; font-weight: bold;">$${parseFloat(prod.precio).toFixed(2)}</span>
                 <div style="font-size: 12px; color: #666; margin-top: 4px;">
-                    📂 <b>Categoría:</b> ${prod.categoria || prod.seccion || 'N/A'} | 
+                    📂 <b>Categoría:</b> ${prod.categoria || prod.seccion || 'N/A'} |
                     🏷️ <b>Subcategoría:</b> ${prod.subcategoria || 'N/A'}
                 </div>
             </div>
@@ -151,7 +147,7 @@ function renderizarInventario(productos) {
 // ==========================================
 function filtrarInventarioAdmin() {
     const query = document.getElementById('input-admin-buscar').value.toLowerCase().trim();
-    const filtrados = listaProductos.filter(p => 
+    const filtrados = listaProductos.filter(p =>
         p.nombre.toLowerCase().includes(query) ||
         (p.categoria && p.categoria.toLowerCase().includes(query)) ||
         (p.subcategoria && p.subcategoria.toLowerCase().includes(query))
@@ -160,64 +156,97 @@ function filtrarInventarioAdmin() {
 }
 
 // ==========================================
-// 4. GUARDAR O ACTUALIZAR PRODUCTO
+// 4. SUBIR IMAGEN (CONVERSIÓN A WEBP + VERCEL BLOB EN BACKEND)
+// ==========================================
+async function subirImagenOptimizada(file) {
+    const formData = new FormData();
+    formData.append('imagen', file);
+
+    const res = await fetch(`${API_URL}/upload-imagen`, {
+        method: 'POST',
+        body: formData
+    });
+
+    if (!res.ok) {
+        throw new Error('No se pudo subir y optimizar la imagen.');
+    }
+
+    const data = await res.json();
+    if (!data.url) {
+        throw new Error('El servidor no devolvió la URL de la imagen.');
+    }
+
+    return data.url;
+}
+
+// ==========================================
+// 5. GUARDAR O ACTUALIZAR PRODUCTO
 // ==========================================
 async function guardarProducto(e) {
     e.preventDefault();
 
-    const id = document.getElementById('prod-id').value;
-    const nombre = document.getElementById('prod-nombre').value.trim();
-    const precio = parseFloat(document.getElementById('prod-precio').value);
-    const categoria = document.getElementById('prod-categoria').value.trim();
-    const subcategoria = document.getElementById('prod-subcategoria').value.trim();
-    const urlImagenInput = document.getElementById('prod-imagen-url').value.trim();
-    const archivoImagenInput = document.getElementById('prod-imagen-file').files[0];
+    const btnGuardar = document.getElementById('btn-guardar');
+    const textoOriginalBtn = btnGuardar ? btnGuardar.innerText : '';
 
-    let imagenFinal = urlImagenInput;
+    try {
+        if (btnGuardar) {
+            btnGuardar.disabled = true;
+            btnGuardar.innerText = 'Subiendo y guardando...';
+        }
 
-    // Convertir imagen local a Base64 si se adjuntó un archivo
-    if (archivoImagenInput) {
-        imagenFinal = await convertirBase64(archivoImagenInput);
-    }
+        const id = document.getElementById('prod-id').value;
+        const nombre = document.getElementById('prod-nombre').value.trim();
+        const precio = parseFloat(document.getElementById('prod-precio').value);
+        const categoria = document.getElementById('prod-categoria').value.trim();
+        const subcategoria = document.getElementById('prod-subcategoria').value.trim();
+        const urlImagenInput = document.getElementById('prod-imagen-url').value.trim();
+        const archivoImagenInput = document.getElementById('prod-imagen-file').files[0];
 
-    const payload = {
-        nombre,
-        precio,
-        categoria,          // Ej. "AX100"
-        seccion: categoria, // Mantenemos compatibilidad por si se usa en el backend
-        subcategoria,       // Ej. "Asientos"
-        imagen: imagenFinal
-    };
+        let imagenFinal = urlImagenInput;
 
-    const metodo = id ? 'PUT' : 'POST';
-    const url = id ? `${API_URL}/productos/${id}` : `${API_URL}/productos`;
+        if (archivoImagenInput) {
+            imagenFinal = await subirImagenOptimizada(archivoImagenInput);
+        }
 
-    fetch(url, {
-        method: metodo,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-    })
-    .then(res => {
+        const payload = {
+            nombre,
+            precio,
+            categoria,
+            seccion: categoria,
+            subcategoria,
+            imagen: imagenFinal
+        };
+
+        const metodo = id ? 'PUT' : 'POST';
+        const url = id ? `${API_URL}/productos/${id}` : `${API_URL}/productos`;
+
+        const res = await fetch(url, {
+            method: metodo,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+
         if (!res.ok) throw new Error('Error al guardar el producto.');
-        return res.json();
-    })
-    .then(() => {
+        await res.json();
+
         alert(id ? '✅ Producto actualizado correctamente.' : '✅ Producto agregado al catálogo.');
-        
-        // Sincronización en tiempo real con otras pestañas
         localStorage.setItem('actualizacionCatalogo', Date.now());
 
         resetearFormulario();
         cargarProductosAdmin();
-    })
-    .catch(err => {
+    } catch (err) {
         console.error(err);
         alert('❌ Ocurrió un error al guardar el producto.');
-    });
+    } finally {
+        if (btnGuardar) {
+            btnGuardar.disabled = false;
+            btnGuardar.innerText = textoOriginalBtn;
+        }
+    }
 }
 
 // ==========================================
-// 5. PREPARAR FORMULARIO PARA EDICIÓN
+// 6. PREPARAR FORMULARIO PARA EDICIÓN
 // ==========================================
 function prepararEdicion(id) {
     const prod = listaProductos.find(p => p.id === id);
@@ -233,14 +262,12 @@ function prepararEdicion(id) {
     document.getElementById('prod-subcategoria').value = subCatActual;
     document.getElementById('prod-imagen-url').value = prod.imagen || '';
 
-    // Sincronizar select de Categoría
     const selectCat = document.getElementById('select-categoria');
     if (selectCat) {
         const existe = Array.from(selectCat.options).some(opt => opt.value === catActual);
         selectCat.value = existe ? catActual : '';
     }
 
-    // Sincronizar select de Subcategoría
     const selectSub = document.getElementById('select-subcategoria');
     if (selectSub) {
         const existe = Array.from(selectSub.options).some(opt => opt.value === subCatActual);
@@ -253,7 +280,7 @@ function prepararEdicion(id) {
 }
 
 // ==========================================
-// 6. RESETEAR FORMULARIO
+// 7. RESETEAR FORMULARIO
 // ==========================================
 function resetearFormulario() {
     document.getElementById('form-producto').reset();
@@ -271,7 +298,7 @@ function resetearFormulario() {
 }
 
 // ==========================================
-// 7. ELIMINAR PRODUCTO
+// 8. ELIMINAR PRODUCTO
 // ==========================================
 function eliminarProducto(id) {
     if (!confirm('¿Estás seguro de que deseas eliminar este producto?')) return;
@@ -282,24 +309,11 @@ function eliminarProducto(id) {
     .then(res => {
         if (!res.ok) throw new Error('Error al eliminar');
         alert('🗑️ Producto eliminado.');
-
-        // Sincronización en tiempo real con otras pestañas
         localStorage.setItem('actualizacionCatalogo', Date.now());
-
         cargarProductosAdmin();
     })
     .catch(err => {
         console.error(err);
         alert('❌ No se pudo eliminar el producto.');
     });
-}
-
-// Función auxiliar para convertir archivo de imagen a string Base64
-function convertirBase64(file) {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = () => resolve(reader.result);
-        reader.onerror = error => reject(error);
-    });                                                 
-}
+        }
