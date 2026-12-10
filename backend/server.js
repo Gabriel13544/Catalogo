@@ -1,13 +1,28 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
+const multer = require('multer');
+const sharp = require('sharp');
 
 const app = express();
 
-// Configuración de Middlewares (LÍMITE AMPLIADO PARA FOTOS BASE64)
+// Configuración de Middlewares
 app.use(cors());
-app.use(express.json({ limit: '50mb' })); 
-app.use(express.urlencoded({ limit: '50mb', extended: true }));
+app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ limit: '10mb', extended: true }));
+
+// Multer en memoria (máximo 10 MB por imagen)
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 10 * 1024 * 1024 },
+    fileFilter: (req, file, cb) => {
+        if (file.mimetype && file.mimetype.startsWith('image/')) {
+            cb(null, true);
+        } else {
+            cb(new Error('Solo se permiten archivos de imagen.'));
+        }
+    }
+});
 
 // 🔐 CONTRASEÑA SECRETA DEL ADMINISTRADOR
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'biker2026';
@@ -21,7 +36,7 @@ mongoose.connect(MONGODB_URI)
     .then(() => console.log('Conectado con éxito a la base de datos MongoDB.'))
     .catch(err => console.error('Error al conectar con MongoDB:', err.message));
 
-// 1. Esquema y Modelo del Producto (INCLUYE CATEGORÍA Y SUBCATEGORÍA)
+// 1. Esquema y Modelo del Producto
 const productoSchema = new mongoose.Schema({
     nombre: { type: String, required: true },
     precio: { type: Number, required: true },
@@ -40,6 +55,47 @@ const seccionSchema = new mongoose.Schema({
 const Seccion = mongoose.model('Seccion', seccionSchema);
 
 // ==========================================
+// RUTA PARA SUBIR Y CONVERTIR A WEBP EN VERCEL BLOB
+// ==========================================
+app.post('/upload-imagen', upload.single('imagen'), async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ error: 'No se recibió ninguna imagen.' });
+        }
+
+        if (!process.env.BLOB_READ_WRITE_TOKEN) {
+            return res.status(500).json({ error: 'Falta configurar BLOB_READ_WRITE_TOKEN en el servidor.' });
+        }
+
+        // Convertir a WebP y limitar ancho máximo a 1200px manteniendo proporción
+        const webpBuffer = await sharp(req.file.buffer)
+            .resize({ width: 1200, withoutEnlargement: true })
+            .webp({ quality: 80 })
+            .toBuffer();
+
+        const nombreBase = (req.file.originalname || 'producto')
+            .replace(/\.[^/.]+$/, '')
+            .toLowerCase()
+            .replace(/[^a-z0-9-_]/g, '-')
+            .slice(0, 40);
+
+        const rutaEnBlob = `productos/${Date.now()}-${nombreBase}.webp`;
+
+        const { put } = await import('@vercel/blob');
+        const blob = await put(rutaEnBlob, webpBuffer, {
+            access: 'public',
+            contentType: 'image/webp',
+            token: process.env.BLOB_READ_WRITE_TOKEN
+        });
+
+        return res.json({ url: blob.url });
+    } catch (err) {
+        console.error('Error al subir imagen a Vercel Blob:', err);
+        return res.status(500).json({ error: err.message || 'Error al procesar y subir la imagen.' });
+    }
+});
+
+// ==========================================
 // RUTAS DE AUTENTICACIÓN
 // ==========================================
 app.post('/admin/login', (req, res) => {
@@ -54,51 +110,44 @@ app.post('/admin/login', (req, res) => {
 // ==========================================
 // RUTAS DEL API (SECCIONES)
 // ==========================================
-
-// 1. Obtener todas las secciones
 app.get('/secciones', async (req, res) => {
     try {
         const secciones = await Seccion.find();
         res.json(secciones.map(s => ({ id: s._id, nombre: s.nombre })));
-    } catch (err) { 
-        res.status(500).json({ error: err.message }); 
+    } catch (err) {
+        res.status(500).json({ error: err.message });
     }
 });
 
-// 2. Crear una nueva sección
 app.post('/secciones', async (req, res) => {
     const { nombre } = req.body;
     if (!nombre) return res.status(400).json({ error: 'El nombre es obligatorio.' });
-    
+
     try {
         const nuevaSeccion = new Seccion({ nombre });
         await nuevaSeccion.save();
         res.json({ id: nuevaSeccion._id, nombre: nuevaSeccion.nombre });
-    } catch (err) { 
-        res.status(500).json({ error: err.message }); 
+    } catch (err) {
+        res.status(500).json({ error: err.message });
     }
 });
 
-// 3. Eliminar una sección
 app.delete('/secciones/:id', async (req, res) => {
     try {
         await Seccion.findByIdAndDelete(req.params.id);
         res.json({ message: 'Sección eliminada con éxito' });
-    } catch (err) { 
-        res.status(500).json({ error: err.message }); 
+    } catch (err) {
+        res.status(500).json({ error: err.message });
     }
 });
-
 
 // ==========================================
 // RUTAS DEL API (PRODUCTOS)
 // ==========================================
-
-// 1. RUTA GET: Obtener todos los productos (Devuelve Categoria y Subcategoria)
 app.get('/productos', async (req, res) => {
     try {
         const productos = await Producto.find();
-        
+
         const productosMapeados = productos.map(prod => ({
             id: prod._id,
             nombre: prod.nombre,
@@ -116,10 +165,9 @@ app.get('/productos', async (req, res) => {
     }
 });
 
-// 2. RUTA POST: Registrar un nuevo producto
 app.post('/productos', async (req, res) => {
     const { nombre, precio, imagen, categoria, seccion, subcategoria, descripcion } = req.body;
-    
+
     if (!nombre || !precio) {
         return res.status(400).json({ error: 'El nombre y el precio son obligatorios.' });
     }
@@ -154,7 +202,6 @@ app.post('/productos', async (req, res) => {
     }
 });
 
-// 3. RUTA PUT: Actualizar un producto existente
 app.put('/productos/:id', async (req, res) => {
     const { id } = req.params;
     const { nombre, precio, imagen, categoria, seccion, subcategoria, descripcion } = req.body;
@@ -190,7 +237,6 @@ app.put('/productos/:id', async (req, res) => {
     }
 });
 
-// 4. RUTA DELETE: Eliminar un producto por su ID
 app.delete('/productos/:id', async (req, res) => {
     const { id } = req.params;
 
