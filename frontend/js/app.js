@@ -26,9 +26,15 @@ document.addEventListener('DOMContentLoaded', () => {
 // ==========================================
 function obtenerProductos() {
     const contenedor = document.getElementById('contenedor-productos');
-    
+    if (contenedor) {
+        contenedor.innerHTML = '<p style="grid-column: 1/-1; text-align: center; color: #777; padding: 20px;">Cargando catálogo...</p>';
+    }
+
     fetch(`${API_URL}/productos`)
-        .then(res => res.json())
+        .then(res => {
+            if (!res.ok) throw new Error('Error al obtener productos');
+            return res.json();
+        })
         .then(productos => {
             productosGlobales = productos;
 
@@ -40,7 +46,9 @@ function obtenerProductos() {
         })
         .catch(err => {
             console.error('Error al cargar productos:', err);
-            contenedor.innerHTML = '<p style="color: red;">Error al conectar con la tienda.</p>';
+            if (contenedor) {
+                contenedor.innerHTML = '<p style="color: red;">Error al conectar con la tienda.</p>';
+            }
         });
 }
 
@@ -68,6 +76,7 @@ function actualizarMenuCategorias(productos) {
 
 function renderizarProductos(productos) {
     const contenedor = document.getElementById('contenedor-productos');
+    if (!contenedor) return;
     contenedor.innerHTML = '';
 
     if (productos.length === 0) {
@@ -78,18 +87,15 @@ function renderizarProductos(productos) {
     productos.forEach(prod => {
         const tarjeta = document.createElement('div');
         tarjeta.className = 'tarjeta-producto';
-        
-        const imagenHTML = (prod.imagen && prod.imagen.trim() !== '') 
-            ? `<img src="${prod.imagen}" alt="${prod.nombre}">` : ''; 
 
         const nombreSeguro = prod.nombre.replace(/'/g, "\\'");
         const categoriaTexto = prod.categoria || prod.seccion || 'General';
-        const subcategoriaHTML = prod.subcategoria 
-            ? `<p style="font-size: 13px; color: #666; margin-top: 2px;">🏷️ Subcategoría: <b>${prod.subcategoria}</b></p>` 
+        const subcategoriaHTML = prod.subcategoria
+            ? `<p style="font-size: 13px; color: #666; margin-top: 2px;">🏷️ Subcategoría: <b>${prod.subcategoria}</b></p>`
             : '';
 
         tarjeta.innerHTML = `
-            ${imagenHTML}
+            <div class="contenedor-imagen"></div>
             <div class="contenido-tarjeta">
                 <h3>${prod.nombre}</h3>
                 <span class="etiqueta-seccion">📂 ${categoriaTexto}</span>
@@ -100,6 +106,25 @@ function renderizarProductos(productos) {
                 </button>
             </div>
         `;
+
+        if (prod.imagen && prod.imagen.trim() !== '') {
+            const contenedorImg = tarjeta.querySelector('.contenedor-imagen');
+            const img = document.createElement('img');
+            img.src = prod.imagen;
+            img.alt = prod.nombre;
+            img.loading = 'lazy';
+            img.decoding = 'async';
+            img.className = 'img-producto';
+            img.style.opacity = '0';
+            img.style.transition = 'opacity 0.5s ease-in-out';
+
+            img.onload = () => {
+                img.style.opacity = '1';
+            };
+
+            contenedorImg.appendChild(img);
+        }
+
         contenedor.appendChild(tarjeta);
     });
 }
@@ -317,7 +342,7 @@ function confirmarEntrega(metodoSeleccionado) {
     mensaje += `%0A*Total: $${total.toFixed(2)}*`;
     mensaje += `%0A*Método de entrega:* ${metodoSeleccionado}`;
 
-    const numeroTelefono = "5358875588"; 
+    const numeroTelefono = "5358875588";
     const urlWhatsApp = `https://wa.me/${numeroTelefono}?text=${mensaje}`;
 
     window.open(urlWhatsApp, '_blank');
