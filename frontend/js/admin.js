@@ -1,4 +1,4 @@
-const API_URL = 'https://tienda-bikershop.onrender.com/productos';
+const API_URL = 'https://tienda-bikershop.onrender.com';
 // 🔑 CONTRASEÑA DE ADMINISTRADOR:
 const CLAVE_CORRECTA = 'biker2026';
 
